@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Baloon blast beta</title>
+  <style>
+    * { 
+      margin: 0; padding: 0; box-sizing: border-box;
+      touch-action: none; -webkit-user-select: none; user-select: none;
+    }
+    body {
+      background: #0f172a; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; min-height: 100vh;
+      font-family: 'Segoe UI', system-ui, sans-serif; overflow: hidden;
+    }
+    #score {
+      position: fixed; top: 20px; color: white; text-align: center;
+      background: rgba(15, 23, 42, 0.85); padding: 10px 24px; border-radius: 14px;
+      backdrop-filter: blur(5px); z-index: 10; border: 1px solid rgba(255,255,255,0.1);
+    }
+    .score-val { font-size: 32px; font-weight: 800; }
+    .score-label { font-size: 14px; opacity: 0.7; text-transform: uppercase; letter-spacing: 1px; }
+    
+    #settingsBtn {
+      position: fixed; top: 20px; right: 20px;
+      background: rgba(30, 41, 59, 0.9); border: none;
+      width: 44px; height: 44px; border-radius: 12px;
+      color: white; font-size: 24px; cursor: pointer;
+      z-index: 11; display: flex; align-items: center; justify-content: center;
+    }
+    
+    canvas {
+      background: #1e293b; border-radius: 16px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    
+    #overlay, #settingsOverlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(8px);
+      flex-direction: column; align-items: center; justify-content: center;
+      color: white; z-index: 20;
+    }
+    #overlay h2 { font-size: 42px; margin-bottom: 10px; color: #ef4444; text-shadow: 0 4px 20px rgba(239, 68, 68, 0.4); }
+    #overlay p { font-size: 24px; margin-bottom: 30px; opacity: 0.8; }
+    
+    .panel {
+      background: rgba(30, 41, 59, 0.95);
+      padding: 30px; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.1);      min-width: 300px;
+    }
+    .panel h2 { margin-bottom: 25px; text-align: center; font-size: 28px; }
+    
+    .setting {
+      margin-bottom: 20px;
+    }
+    .setting label {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px; font-size: 16px;
+    }
+    .setting input[type="range"] {
+      width: 100%; height: 6px; border-radius: 3px;
+      background: #334155; outline: none;
+      -webkit-appearance: none;
+    }
+    .setting input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 20px; height: 20px;
+      border-radius: 50%; background: #3b82f6; cursor: pointer;
+    }
+    .toggle {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px; background: rgba(15, 23, 42, 0.5);
+      border-radius: 10px; margin-top: 10px;
+    }
+    .toggle input[type="checkbox"] {
+      width: 22px; height: 22px; cursor: pointer;
+    }
+    
+    button {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      color: white; border: none; padding: 16px 40px; font-size: 20px;
+      font-weight: 700; border-radius: 12px; cursor: pointer;
+      box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+      transition: transform 0.1s, box-shadow 0.1s;
+      margin-top: 20px; width: 100%;
+    }
+    button:active { transform: scale(0.95); }
+    button.secondary {
+      background: #475569; box-shadow: none; margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">
+    <div class="score-label">Счёт</div>
+    <div class="score-val"><span id="currentScore">0</span></div>
+    <div class="score-label" style="margin-top: 5px; font-size: 12px;">Рекорд: <span id="bestScoreValue">0</span></div>
+  </div>
+    <button id="settingsBtn" onclick="toggleSettings()">⚙️</button>
+  
+  <canvas id="game"></canvas>
+  
+  <div id="overlay">
+    <h2>Игра окончена</h2>
+    <p>Твой счёт: <span id="finalScore">0</span></p>
+    <button onclick="restartGame()">Играть снова</button>
+  </div>
+  
+  <div id="settingsOverlay">
+    <div class="panel">
+      <h2>Настройки</h2>
+      
+      <div class="setting">
+        <label>🔊 Громкость: <span id="volumeValue">70%</span></label>
+        <input type="range" id="volumeSlider" min="0" max="100" value="70">
+      </div>
+      
+      <div class="toggle">
+        <label>🎮 Low Detail Mode</label>
+        <input type="checkbox" id="lowDetailToggle">
+      </div>
+      <div style="font-size: 13px; opacity: 0.6; margin-top: 8px; text-align: center;">
+        Отключает анимации для лучшей производительности
+      </div>
+      
+      <button onclick="toggleSettings()">Закрыть</button>
+    </div>
+  </div>
+
+<script>
+(function() {
+  // ⚙️ НАСТРОЙКИ
+  let settings = {
+    volume: 0.7,
+    lowDetail: false
+  };
+  
+  // Загрузка настроек
+  const savedSettings = localStorage.getItem('blockBlastSettings');
+  if(savedSettings) {
+    settings = JSON.parse(savedSettings);
+  }
+
+  // 🔊 АУДИО СИСТЕМА
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx = null;
+
+  function ensureAudio() {    if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playSound(type) {
+    if(settings.volume <= 0) return;
+    ensureAudio();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    const now = audioCtx.currentTime;
+    const vol = settings.volume;
+
+    if (type === 'place') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(600, now);
+      osc.frequency.exponentialRampToValueAtTime(300, now + 0.1);
+      gain.gain.setValueAtTime(0.5 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    } else if (type === 'clear') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(200, now);
+      osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
+      gain.gain.setValueAtTime(0.6 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    } else if (type === 'lose') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, now);
+      osc.frequency.linearRampToValueAtTime(100, now + 0.5);
+      gain.gain.setValueAtTime(0.4 * vol, now);
+      gain.gain.linearRampToValueAtTime(0, now + 0.5);
+      osc.start(now);
+      osc.stop(now + 0.5);
+    }
+  }
+
+  function saveSettings() {
+    localStorage.setItem('blockBlastSettings', JSON.stringify(settings));
+    document.getElementById('volumeValue').textContent = Math.round(settings.volume * 100) + '%';
+  }
+
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  
+  const GRID = 8;  let CELL = 40;
+  let TRAY_Y = 340;
+  
+  const PALETTE = [
+    '#ef4444', '#f97316', '#eab308', '#22c55e',
+    '#06b6d4', '#3b82f6', '#a855f7', '#ec4899'
+  ];
+
+  let grid = [];
+  let tray = [];
+  let score = 0;
+  let bestScore = parseInt(localStorage.getItem('blockBlastBest')) || 0;
+  let drag = null;
+  let bestPlacement = null; 
+  let previewCells = [];
+  let particles = [];
+
+  const SHAPES = [
+    [[0,0]],
+    [[0,0],[1,0]], [[0,0],[0,1]],
+    [[0,0],[1,0],[2,0]], [[0,0],[0,1],[0,2]],
+    [[0,0],[1,0],[0,1],[1,1]],
+    [[0,0],[1,0],[2,0],[0,1]], [[0,0],[0,1],[0,2],[1,0]],
+    [[0,0],[1,0],[2,0],[3,0]], [[0,0],[0,1],[0,2],[0,3]]
+  ];
+
+  function init() {
+    // Инициализация UI настроек
+    document.getElementById('volumeSlider').value = settings.volume * 100;
+    document.getElementById('volumeSlider').addEventListener('input', (e) => {
+      settings.volume = e.target.value / 100;
+      saveSettings();
+    });
+    
+    volumeValue.textContent = `${settings.volume * 100}%`
+    document.getElementById('lowDetailToggle').checked = settings.lowDetail;
+    document.getElementById('lowDetailToggle').addEventListener('change', (e) => {
+      settings.lowDetail = e.target.checked;
+      saveSettings();
+    });
+    
+    updateBestScoreDisplay();
+    resize();
+    resetGame();
+    setupEvents();
+    gameLoop();
+  }
+
+  function resize() {
+    const w = Math.min(window.innerWidth - 20, 420);
+    CELL = Math.floor(w / GRID);
+    const cw = CELL * GRID;    const ch = (CELL * GRID) + (CELL * 3.5);
+    canvas.width = cw;
+    canvas.height = ch;
+    canvas.style.width = cw + 'px';
+    canvas.style.height = ch + 'px';
+    TRAY_Y = CELL * GRID + 20;
+  }
+
+  function resetGame() {
+    grid = [];
+    for(let i = 0; i < GRID; i++) grid[i] = new Array(GRID).fill(null);
+    
+    tray = [null, null, null];
+    score = 0;
+    drag = null;
+    bestPlacement = null;
+    previewCells = [];
+    particles = [];
+    updateScore(0);
+    spawnBlocks();
+  }
+
+  function getRandomColor() {
+    return PALETTE[Math.floor(Math.random() * PALETTE.length)];
+  }
+
+  function spawnBlocks() {
+    tray = [];
+    for(let i = 0; i < 3; i++) {
+      const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+      tray.push({ shape: shape, color: getRandomColor() });
+    }
+  }
+
+  function gameLoop() {
+    if(!settings.lowDetail) {
+      updateParticles();
+    } else {
+      particles = [];
+    }
+    draw();
+    requestAnimationFrame(gameLoop);
+  }
+
+  function updateParticles() {
+    for(let i = particles.length - 1; i >= 0; i--) {
+      let p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= 0.04;      p.vy += 0.5;
+      if(p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function spawnExplosion(r, c, color) {
+    if(settings.lowDetail) return;
+    const cx = c * CELL + CELL/2;
+    const cy = r * CELL + CELL/2;
+    for(let i=0; i<8; i++) {
+      particles.push({
+        x: cx, y: cy,
+        vx: (Math.random() - 0.5) * 12,
+        vy: (Math.random() - 0.5) * 12 - 5,
+        color: color,
+        life: 1.0,
+        size: Math.random() * 6 + 2
+      });
+    }
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    // Сетка
+    for(let r = 0; r < GRID; r++) {
+      for(let c = 0; c < GRID; c++) {
+        const x = c * CELL + 2;
+        const y = r * CELL + 2;
+        
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(x, y, CELL - 4, CELL - 4, 4);
+        ctx.fill();
+
+        if(grid[r][c]) {
+          ctx.fillStyle = grid[r][c];
+          ctx.beginPath();
+          ctx.roundRect(x, y, CELL - 4, CELL - 4, 4);
+          ctx.fill();
+          
+          if(!settings.lowDetail) {
+            ctx.fillStyle = 'rgba(255,255,255,0.2)';
+            ctx.fillRect(x+4, y+4, CELL-12, 4);
+          }
+        }
+      }
+    }
+    // Превью - только куда встанет блок
+    if(previewCells.length > 0 && bestPlacement && bestPlacement.valid) {
+      for(let cell of previewCells) {
+        if(!cell.isClear) { // Показываем только ячейки блока, не линии
+          const x = cell.c * CELL + 2;
+          const y = cell.r * CELL + 2;
+          ctx.fillStyle = cell.color;
+          ctx.globalAlpha = 0.4;
+          ctx.beginPath();
+          ctx.roundRect(x, y, CELL - 4, CELL - 4, 4);
+          ctx.fill();
+          ctx.globalAlpha = 1.0;
+        }
+      }
+      
+      
+    }
+
+    // Трей
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, TRAY_Y, canvas.width, canvas.height - TRAY_Y);
+    
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, TRAY_Y);
+    ctx.lineTo(canvas.width, TRAY_Y);
+    ctx.stroke();
+
+    // Блоки в трее
+    for(let i = 0; i < tray.length; i++) {
+      if(tray[i]) {
+        const slotW = canvas.width / 3;
+        const cx = slotW * i + slotW / 2;
+        const cy = TRAY_Y + (canvas.height - TRAY_Y) / 2;
+        drawShape(tray[i].shape, cx, cy, 0.7, tray[i].color);
+      }
+    }
+
+    // Перетаскиваемый блок
+    if(drag) {
+      drawShape(drag.shape, drag.x, drag.y, 1.0, drag.color);
+    }
+
+    // Частицы
+    if(!settings.lowDetail) {
+      for(let p of particles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.life;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();        ctx.globalAlpha = 1.0;
+      }
+    }
+  }
+
+  function drawShape(shape, cx, cy, scale, color) {
+    const size = CELL * scale;
+    let maxX = 0, maxY = 0;
+    for(let pt of shape) {
+      if(pt[0] > maxX) maxX = pt[0];
+      if(pt[1] > maxY) maxY = pt[1];
+    }
+    const w = (maxX + 1) * size;
+    const h = (maxY + 1) * size;
+    const ox = -w / 2;
+    const oy = -h / 2;
+    
+    ctx.fillStyle = color;
+    for(let pt of shape) {
+      const x = cx + ox + pt[0] * size;
+      const y = cy + oy + pt[1] * size;
+      
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 1, size - 2, size - 2, 4 * scale);
+      ctx.fill();
+      
+      if(!settings.lowDetail) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function getPos(e) {
+    const t = e.touches ? e.touches[0] : e;
+    const rect = canvas.getBoundingClientRect();
+    return { x: t.clientX - rect.left, y: t.clientY - rect.top };
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    const p = getPos(e);
+    if(p.y < TRAY_Y) return;
+    
+    const slot = Math.floor(p.x / (canvas.width / 3));
+    if(tray[slot]) {
+      drag = {
+        shape: tray[slot].shape,
+        color: tray[slot].color,        trayIdx: slot,
+        x: p.x, y: p.y
+      };
+      bestPlacement = null;
+      previewCells = [];
+      findBestPlacement(p.x, p.y);
+    }
+  }
+
+  function onMove(e) {
+    if(!drag) return;
+    e.preventDefault();
+    const p = getPos(e);
+    drag.x = p.x; drag.y = p.y;
+    findBestPlacement(p.x, p.y);
+  }
+
+  function onUp(e) {
+    if(!drag) return;
+    e.preventDefault();
+    
+    let placed = false;
+    if(bestPlacement && bestPlacement.valid) {
+      placeBlock(drag.shape, drag.color, bestPlacement.gx, bestPlacement.gy);
+      tray[drag.trayIdx] = null;
+      placed = true;
+      playSound('place');
+    }
+    
+    drag = null;
+    bestPlacement = null;
+    previewCells = [];
+    
+    if(placed) {
+      if(tray.every(t => t === null)) spawnBlocks();
+      if(isGameOver()) setTimeout(showGameOver, 500);
+    }
+  }
+
+  function setupEvents() {
+    canvas.addEventListener('mousedown', onDown);
+    canvas.addEventListener('mousemove', onMove);
+    canvas.addEventListener('mouseup', onUp);
+    canvas.addEventListener('touchstart', onDown, {passive: false});
+    canvas.addEventListener('touchmove', onMove, {passive: false});
+    canvas.addEventListener('touchend', onUp, {passive: false});
+    
+    window.restartGame = function() {
+      document.getElementById('overlay').style.display = 'none';
+      resetGame();    };
+    window.addEventListener('resize', () => { resize(); });
+  }
+
+  function findBestPlacement(x, y) {
+    let maxX = 0, maxY = 0;
+    for(let pt of drag.shape) {
+      if(pt[0] > maxX) maxX = pt[0];
+      if(pt[1] > maxY) maxY = pt[1];
+    }
+    const w = (maxX + 1) * CELL;
+    const h = (maxY + 1) * CELL;
+    
+    const gx = Math.floor((x - w / 2) / CELL);
+    const gy = Math.floor((y - h / 2) / CELL);
+    
+    const positions = [[0,0],[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
+    
+    for(let [dx, dy] of positions) {
+      if(canPlace(drag.shape, gx + dx, gy + dy)) {
+        bestPlacement = { gx: gx + dx, gy: gy + dy, valid: true };
+        
+        let tempGrid = grid.map(row => [...row]);
+        for(let pt of drag.shape) {
+          tempGrid[bestPlacement.gy + pt[1]][bestPlacement.gx + pt[0]] = drag.color;
+        }
+        
+        let rowsToClear = [];
+        let colsToClear = [];
+        for(let r=0; r<GRID; r++) if(tempGrid[r].every(c => c)) rowsToClear.push(r);
+        for(let c=0; c<GRID; c++) if(tempGrid.every(row => row[c])) colsToClear.push(c);
+        
+        // Только ячейки самого блока (без линий)
+        previewCells = [];
+        for(let pt of drag.shape) {
+          previewCells.push({
+            r: bestPlacement.gy + pt[1], 
+            c: bestPlacement.gx + pt[0], 
+            isClear: false, 
+            color: drag.color
+          });
+        }
+        
+        return;
+      }
+    }
+    previewCells = [];
+    bestPlacement = { valid: false };
+  }
+  function canPlace(shape, gx, gy) {
+    for(let pt of shape) {
+      const c = gx + pt[0];
+      const r = gy + pt[1];
+      if(c < 0 || c >= GRID || r < 0 || r >= GRID || grid[r][c]) return false;
+    }
+    return true;
+  }
+
+  function placeBlock(shape, color, gx, gy) {
+    for(let pt of shape) {
+      grid[gy + pt[1]][gx + pt[0]] = color;
+    }
+    score += 10;
+    clearLines();
+    updateScore(score);
+  }
+
+  function clearLines() {
+    let rowsToClear = [];
+    let colsToClear = [];
+
+    for(let r=0; r<GRID; r++) if(grid[r].every(c => c)) rowsToClear.push(r);
+    for(let c=0; c<GRID; c++) if(grid.every(row => row[c])) colsToClear.push(c);
+
+    if(rowsToClear.length || colsToClear.length) {
+      playSound('clear');
+      
+      rowsToClear.forEach(r => {
+        for(let c=0; c<GRID; c++) spawnExplosion(r, c, grid[r][c]);
+      });
+      colsToClear.forEach(c => {
+        for(let r=0; r<GRID; r++) spawnExplosion(r, c, grid[r][c]);
+      });
+
+      setTimeout(() => {
+        rowsToClear.forEach(r => grid[r].fill(null));
+        colsToClear.forEach(c => grid.forEach(row => row[c] = null));
+      }, 50);
+
+      const count = rowsToClear.length + colsToClear.length;
+      score += count * 100 * (count > 1 ? 1.5 : 1);
+      updateScore(score);
+    }
+  }
+
+  function updateScore(s) {
+    document.getElementById('currentScore').textContent = Math.floor(s);
+    if(s > bestScore) {
+      bestScore = Math.floor(s);      localStorage.setItem('blockBlastBest', bestScore);
+      updateBestScoreDisplay();
+    }
+  }
+
+  function updateBestScoreDisplay() {
+    document.getElementById('bestScoreValue').textContent = bestScore;
+  }
+
+  function isGameOver() {
+    for(let t of tray) {
+      if(!t) continue;
+      for(let r=0; r<GRID; r++) {
+        for(let c=0; c<GRID; c++) {
+          if(canPlace(t.shape, c, r)) return false;
+        }
+      }
+    }
+    playSound('lose');
+    return true;
+  }
+
+  function showGameOver() {
+    document.getElementById('finalScore').textContent = Math.floor(score);
+    document.getElementById('overlay').style.display = 'flex';
+  }
+
+  // Настройки
+  window.toggleSettings = function() {
+    const overlay = document.getElementById('settingsOverlay');
+    overlay.style.display = overlay.style.display === 'flex' ? 'none' : 'flex';
+  };
+
+  init();
+})();
+</script>
+</body>
+  </html>
